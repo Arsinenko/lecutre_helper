@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Environments & secrets
+.env
+.env.*
+!.env.example
+.venv/
+
+# uv
+.python-version.bak
+
+# Test / tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Output artifacts
+*.pdf
+*.html
+output/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

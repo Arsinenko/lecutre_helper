@@ -1,0 +1,205 @@
+# Implementation Plan — Lecture Helper
+
+> Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
+> Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
+
+Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
+
+---
+
+## Phase 0 — Project skeleton (no logic yet)
+
+**Branch:** `chore/project-scaffold`
+
+- `pyproject.toml`: `requires-python = ">=3.12,<3.13"`, deps:
+  `fastapi`, `uvicorn[standard]`, `pydantic>=2`, `pydantic-settings`, `openai`,
+  `markdown-it-py`, `mdit-py-plugins`, `jinja2`, `nh3`, `weasyprint`,
+  dev group: `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`.
+- `[tool.ruff]`, `[tool.mypy] strict = true`, `[tool.pytest.ini_options] asyncio_mode = "auto"`.
+- `.env.example` (never `.env`), `.gitignore`, `git init` + `main`.
+- Package layout:
+
+```
+src/lecture_helper/
+  domain/          # models, errors, protocols  ← Phase 1
+  services/        # orchestration              ← Phase 2
+  adapters/
+    transcription/ # openai whisper             ← Phase 4
+    generation/    # openai chat                ← Phase 4
+    rendering/     # markdown-it + jinja + nh3 + weasyprint ← Phase 5
+  api/             # fastapi wiring             ← Phase 6
+  templates/       # jinja2 html/print templates
+tests/
+```
+
+Verify: `uv sync`, `uv run pytest` (empty), `uv run ruff check .`, `uv run mypy .`.
+
+---
+
+## Phase 1 — Domain layer: models, errors, abstractions
+
+**Branch:** `feat/domain-abstractions` (Step 1 of Logic-First rule)
+
+### 1.1 `domain/models.py` — pure Pydantic, zero third-party runtime deps beyond pydantic
+- `OutputFormat` enum (`html`, `pdf`).
+- `GenerationOptions`: `language`, `bilingual: BilingualSettings | None`, `domain_subject`,
+  `template_name`, `diagrams_enabled`, `essentials_ratio`.
+- `BilingualSettings`: `primary_language`, `secondary_language`, `mode`.
+- `LectureSource`: union discriminator `text` | `audio` (`audio_ref` is an opaque handle, not bytes).
+- `NoteDocument` — parsed intermediate AST: `title`, `unit`, `topic`, `executive_summary`,
+  `sections[]` each with `blocks[]` typed as `KeyBlock | WarnBlock | ExampleBlock | FormulaBlock | TableBlock | DiagramBlock | ParagraphBlock`.
+- `RenderedDocument`: `media_type`, `filename`, `payload: bytes`.
+
+### 1.2 `domain/errors.py` — exception hierarchy
+`LectureHelperError` base → `AudioValidationError` (mime/ext/size), `TemplateNotAllowedError`,
+`TranscriptionFailedError`, `GenerationFailedError`, `EmptyTranscriptError`, `RenderingFailedError`.
+Each carries a machine-readable `code` used later by the API error mapper.
+
+### 1.3 `domain/interfaces.py` — `typing.Protocol` + `runtime_checkable` (also keep ABC variants only if needed for tests)
+```python
+class AudioTranscriber(Protocol):
+    async def transcribe(self, audio_source: BinaryIO, *, filename: str) -> str: ...
+
+class NoteGenerator(Protocol):
+    async def generate_markdown(self, transcript: str, options: GenerationOptions) -> str: ...
+
+class NoteParser(Protocol):
+    def parse(self, markdown: str) -> NoteDocument: ...
+
+class DocumentRenderer(Protocol):
+    def render(self, markdown_content: str, template_name: str,
+               output_format: OutputFormat) -> bytes: ...
+
+class HTMLSanitizer(Protocol):
+    def sanitize(self, html: str) -> str: ...
+
+class TemplateRegistry(Protocol):
+    def resolve(self, template_name: str) -> str:  # raises TemplateNotAllowedError
+```
+
+**Tests:** model validation/round-trip, enum coercion, error codes, `isinstance` protocol conformance of trivial fakes. No mocks of real libs.
+
+---
+
+## Phase 2 — Core orchestration against abstractions only
+
+**Branch:** `feat/core-service`
+
+- `services/audio_validator.py` — `AudioValidator` pure function/class: allowlist mimes (`audio/mpeg`, `audio/mp4`, `audio/webm`, `audio/wav`, `audio/ogg`, `audio/flac`), extension↔mime agreement, `max_bytes`, non-empty.
+- `services/lecture_processing.py` — `LectureProcessingService(transcriber, generator, parser, renderer, validator, sanitizer, templates)`; flow:
+  1. validate audio (if audio source) → 2. transcribe → 3. `generate_markdown` → 4. `parse` → validate structure (title/unit/topic present, ≥1 section) → 5. `render` → 6. sanitize html payload when format=html → 7. `RenderedDocument` + filename slug.
+- `services/pipeline.py` — typed `Depends`-ready providers list (factory functions) declared here but concrete impls land in Phase 4-6.
+- Business rules localized here: transcript too short → `EmptyTranscriptError`; diagram blocks stripped if `diagrams_enabled=False`; bilingual blocks require matching `data-*` pairing.
+
+**Tests (fakes only, no network/filesystem/pdf):** happy path text→html and audio→pdf; validation rejections; generator error → mapped domain error; parser rejects malformed notes; sanitizer invoked exactly once for html and never for pdf payload bytes; template allowlist enforced before render is called.
+
+---
+
+## Phase 3 — Markdown directive dialect + sanitizer policy
+
+**Branch:** `feat/markdown-dialect`
+
+- `adapters/rendering/markdown_dialect.py`: markdown-it config enabling `mdit_py-plugins` containers/admonition-style directives so `::: key`, `::: warn`, `::: example extra`, `::: extra` map to `<div class="callout key">` etc.; tables, math-fence handling (`$$` / inline `\(...\)` → KaTeX-free static output or pre-rendered spans, zero CDN), heading anchors for TOC ids.
+- `NoteParser` adapter implementing the Phase 1 protocol from that token stream → `NoteDocument` AST.
+- `adapters/rendering/sanitizer.py`: `nh3` allowlist — semantic tags, `div/span/table/...`, inline `<svg>` primitives (`svg, g, path, rect, circle, line, polyline, polygon, text, tspan, defs, title, desc, marker, linearGradient, stop`), `class`, `id`, `data-*`, `viewBox`, geometry attrs; strip `script/iframe/img-src-url/style-url`, all `on*`, `href`/`xlink:href` external schemes, `src`.
+- Caption contract: `<figcaption>` under SVG diagrams.
+
+**Tests:** directive → expected AST + HTML; nested directives; SVG keeps geometry and drops `onload`; `data-trans-*` preserved; `javascript:` URLs killed; unknown `::: kind` → safe generic block.
+
+---
+
+## Phase 4 — OpenAI adapters (generation + transcription)
+
+**Branch:** `feat/openai-adapter`
+
+- `adapters/settings.py`: `pydantic-settings` — `OPENAI_API_KEY`, `OPENAI_BASE_URL`, model ids, `max_transcript_bytes`, timeouts, retry counts. No hardcoded secrets.
+- `adapters/transcription/openai_whisper.py`: `OpenAIWhisperTranscriber(AudioTranscriber)`; accepts `BinaryIO`, size/seek guard, model from settings, decode to `str`; wraps SDK exceptions into `TranscriptionFailedError`.
+- `adapters/generation/openai_notes.py`: `OpenAIChatNoteGenerator(NoteGenerator)`; system prompt encoding the **LLM Output Contract** (metadata header, cheat-sheet block, `::: key/warn/example extra`, tables, formulas, inline `<svg>` with captions, optional bilingual `data-*`); temperature/max tokens from options; JSON/markdown fence extraction; deterministic retry-on-schema-violation (one repair pass).
+- `adapters/generation/diagram_agent.py` (optional sub-agent, same protocol surface): prompt that produces only `<svg>` + caption, merged into AST.
+
+**Tests:** SDK client injected as fake/transport-level `httpx.MockTransport` → no live API; prompt contains contract markers; malformed model output retried then errors; API errors mapped; whisper payload limits.
+
+---
+
+## Phase 5 — Renderers: interactive HTML + PDF
+
+**Branch:** `feat/interactive-html-renderer`, then `feat/pdf-renderer`
+
+### 5.1 HTML
+- `templates/base.html.j2` + theme partials (`Slate`, `Forest`, `Cafe`, `Paper`) using CSS variables; `templates/registry.py` builds the **template allowlist** frozenset → path traversal impossible.
+- Self-contained assets: inlined CSS + vanilla JS (no CDN).
+- Features as separate template include files, so each is testable:
+  - TOC + ScrollSpy + progress bar (headings from Phase 3 anchor ids).
+  - "Solo lo esencial" toggle → hides `.extra` blocks (`.callout.example.extra`, `.extra`).
+  - Client-side full-text search: `<mark>` highlight, counter, next/prev.
+  - Theme switcher + `A-`/`A+` font scaling persisted in `localStorage`.
+  - Extensible domain widget slots: `data-widget="formula-calculator"` registry hook.
+  - `@media print` block: hide nav/UI, high-contrast paper, `break-inside: avoid` on formulas/tables/callouts.
+
+### 5.2 PDF
+- `adapters/rendering/weasyprint_pdf.py`: `WeasyPrintRenderer(DocumentRenderer)` reusing the same HTML + print CSS; local-only external resolution (SSRF guard: disable remote fetching).
+- `JinjaHTMLRenderer` implements the same protocol; single `DocumentRenderer`-family dispatch by `OutputFormat`.
+
+**Tests:** renderer returns bytes with expected markers; `assert "<script src=" not in html`; localStorage/feature hooks present; template names `../../etc/passwd` rejected; PDF renderer wrapped behind fake (unit) plus one `@media print` CSS contract test; print CSS contains `break-inside`.
+
+---
+
+## Phase 6 — FastAPI layer
+
+**Branch:** `feat/api-layer`
+
+- `api/deps.py` — `Depends` wiring of concrete adapters (the only place concretes are imported).
+- Endpoints:
+  - `POST /notes` `multipart/form-data`: `file` **or** `text`, plus `options` form fields (`template`, `format`, `language`, `bilingual`, `subject`).
+  - `GET /notes/{id}` optional cached store (`FileSystemStore` behind a `DocumentStore` protocol added in Phase 1.3 if we want caching; otherwise synchronous response).
+  - `GET /healthz`.
+- `api/errors.py` — domain error → HTTP status map (400 validation, 413 size, 415 mime, 422 options, 502 upstream, 500 render).
+- Request limits: upload size enforced pre-read (spooled temp file), audio extension/mime check delegated to `AudioValidator`.
+
+**Tests:** `httpx.AsyncClient` + `ASGITransport` (no uvicorn): text→html 200; audio→pdf 200 with fake transcriber; unsupported mime 415; oversize 413; unknown template 422; upstream failure 502; response headers `Content-Disposition` filename.
+
+---
+
+## Phase 7 — Hardening & docs
+
+**Branch:** `chore/hardening-docs`
+
+- End-to-end test with all-fake adapters (audio bytes → pdf bytes).
+- Property-ish tests for sanitizer on adversarial LLM output corpus.
+- `README.md`: env vars, run command (`uv run uvicorn ...` — only on user request), output examples.
+- Optional: `tests/conftest.py` fixtures; logging with structured context (lecture id, language, format).
+
+---
+
+## Dependency graph (build order)
+
+| Phase | Depends on |
+|---|---|
+| 0 | — |
+| 1 | 0 |
+| 2 | 1 |
+| 3 | 1 |
+| 4 | 1 (+2 contracts) |
+| 5 | 1, 3 |
+| 6 | 2, 4, 5 |
+| 7 | all |
+
+Phases 3 and 4 are independent of each other → can be built in parallel branches off `main` after Phase 2.
+
+## Acceptance checklist (definition of done)
+
+- [ ] `uv run pytest` green; every feature has a unit test; OpenAI/filesystem/PDF mocked.
+- [ ] `uv run mypy .` strict clean; `uv run ruff check .` + `ruff format --check .` clean.
+- [ ] Core services import **only** domain abstractions (grep-enforced review of `services/` imports).
+- [ ] HTML output self-contained: no external URL fetches; SVG allowlist preserved.
+- [ ] `@media print` rules drive both HTML print and PDF.
+- [ ] Secrets only from env; template names allowlisted.
+- [ ] Nothing merged to `main` without explicit user approval.
+
+## Risks / decisions to confirm with user
+
+1. **KaTeX/Math:** "zero external CDN" conflicts with KaTeX webfonts. Decision pending: pre-render formulas to inline SVG/MathML at build time, or ship self-hosted KaTeX assets. Recommend: MathML + SVG fallback generated in Phase 3.
+2. **Whisper input:** file-upload vs URL vs chunked long audio. Recommend: upload-only, ≤25 MB, chunking deferred.
+3. **SVG generation cost:** separate diagram sub-agent doubles tokens. Recommend: `diagrams_enabled` default `False`, enabled per domain (`economics`, `physics`, ...).
+4. **Document store / caching:** adds a `DocumentStore` protocol; recommend Phase 6+ only if the user wants re-download/`GET` by id.
+5. **Bilingual toggle:** `data-*` attribute convention (`data-lang-primary`, `data-lang-secondary`) needs a fixed contract before Phase 4 prompt design.

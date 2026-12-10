@@ -3,11 +3,15 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ⏰ Phase 2 next — see per-phase notes below.
+
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 
 ---
 
 ## Phase 0 — Project skeleton (no logic yet)
+
+**Status:** ✅ DONE — merged into `main` (commits `47d786d` + merge `3f4f98e`). `uv sync`, `pytest`, `ruff check`, `ruff format --check`, `mypy` strict all green.
 
 **Branch:** `chore/project-scaffold`
 
@@ -37,6 +41,8 @@ Verify: `uv sync`, `uv run pytest` (empty), `uv run ruff check .`, `uv run mypy 
 ---
 
 ## Phase 1 — Domain layer: models, errors, abstractions
+
+**Status:** ✅ DONE — merged into `main` (commit `cc92a15`). Deviations: `Section.anchor` (slug pattern) instead of `id`; `LectureSource` is a discriminated `TypeAlias` union with module-level `LECTURE_SOURCE_ADAPTER` / `BLOCK_ADAPTER` `TypeAdapter`s; blocks carry typed payloads (`KeyBlock.items`, `TableBlock.markdown`, `FormulaBlock.latex`, `DiagramBlock.svg` + `caption`, `ExampleBlock.extra: bool`).
 
 **Branch:** `feat/domain-abstractions` (Step 1 of Logic-First rule)
 
@@ -173,16 +179,16 @@ class TemplateRegistry(Protocol):
 
 ## Dependency graph (build order)
 
-| Phase | Depends on |
-|---|---|
-| 0 | — |
-| 1 | 0 |
-| 2 | 1 |
-| 3 | 1 |
-| 4 | 1 (+2 contracts) |
-| 5 | 1, 3 |
-| 6 | 2, 4, 5 |
-| 7 | all |
+| Phase | Depends on | Status |
+|---|---|---|
+| 0 | — | ✅ merged |
+| 1 | 0 | ✅ merged |
+| 2 | 1 | ⏰ next |
+| 3 | 1 | — |
+| 4 | 1 (+2 contracts) | — |
+| 5 | 1, 3 | — |
+| 6 | 2, 4, 5 | — |
+| 7 | all | — |
 
 Phases 3 and 4 are independent of each other → can be built in parallel branches off `main` after Phase 2.
 

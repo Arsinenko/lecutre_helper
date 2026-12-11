@@ -3,7 +3,7 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
-**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ⏰ Phase 3 & 4 next — independent, can run in parallel branches off `main`.
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 implemented on `feat/markdown-dialect` (gates green, merge pending) · ⏰ Phase 4 next — independent, parallel branch off `main`.
 
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 
@@ -102,6 +102,8 @@ class TemplateRegistry(Protocol):
 ---
 
 ## Phase 3 — Markdown directive dialect + sanitizer policy
+
+**Status:** ✅ IMPLEMENTED on `feat/markdown-dialect` — gates green (`pytest` 98 passed, `ruff check`, `ruff format --check`, `mypy` strict); merge pending explicit approval. Deviations/notes: `MarkdownNoteParser` inverts the Phase 2 serializer exactly (byte-exact payloads recovered via token `map` line ranges, CRLF normalized like markdown-it); shared `slugify_heading` keeps `Section.anchor` and HTML heading ids in sync; unknown `::: kind` → `<div class="callout generic">` / `ParagraphBlock`; nested directives degrade to prose; missing title/unit/topic → `GenerationFailedError(code="missing_metadata")` (empty values left to service validation); sanitizer keeps relative URLs (TOC anchors), never allowlists `xlink:href`, kills `javascript:`-style schemes on `href`/`xlink:href`.
 
 **Branch:** `feat/markdown-dialect`
 

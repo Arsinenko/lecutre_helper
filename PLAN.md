@@ -3,7 +3,7 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
-**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ⏰ Phase 2 next — see per-phase notes below.
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ⏰ Phase 3 & 4 next — independent, can run in parallel branches off `main`.
 
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 

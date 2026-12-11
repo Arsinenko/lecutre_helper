@@ -3,7 +3,7 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
-**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 implemented on `feat/markdown-dialect` (gates green, merge pending) · ⏰ Phase 4 next — independent, parallel branch off `main`.
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ⏰ Phase 5 next.
 
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 
@@ -103,7 +103,7 @@ class TemplateRegistry(Protocol):
 
 ## Phase 3 — Markdown directive dialect + sanitizer policy
 
-**Status:** ✅ IMPLEMENTED on `feat/markdown-dialect` — gates green (`pytest` 98 passed, `ruff check`, `ruff format --check`, `mypy` strict); merge pending explicit approval. Deviations/notes: `MarkdownNoteParser` inverts the Phase 2 serializer exactly (byte-exact payloads recovered via token `map` line ranges, CRLF normalized like markdown-it); shared `slugify_heading` keeps `Section.anchor` and HTML heading ids in sync; unknown `::: kind` → `<div class="callout generic">` / `ParagraphBlock`; nested directives degrade to prose; missing title/unit/topic → `GenerationFailedError(code="missing_metadata")` (empty values left to service validation); sanitizer keeps relative URLs (TOC anchors), never allowlists `xlink:href`, kills `javascript:`-style schemes on `href`/`xlink:href`.
+**Status:** ✅ DONE — merged into `main` (commit `a913cc8` + merge `8e6f265`). Deviations/notes: `MarkdownNoteParser` inverts the Phase 2 serializer exactly (byte-exact payloads recovered via token `map` line ranges, CRLF normalized like markdown-it); shared `slugify_heading` keeps `Section.anchor` and HTML heading ids in sync; unknown `::: kind` → `<div class="callout generic">` / `ParagraphBlock`; nested directives degrade to prose; missing title/unit/topic → `GenerationFailedError(code="missing_metadata")` (empty values left to service validation); sanitizer keeps relative URLs (TOC anchors), never allowlists `xlink:href`, kills `javascript:`-style schemes on `href`/`xlink:href`.
 
 **Branch:** `feat/markdown-dialect`
 
@@ -117,6 +117,8 @@ class TemplateRegistry(Protocol):
 ---
 
 ## Phase 4 — OpenAI adapters (generation + transcription)
+
+**Status:** ✅ DONE — merged into `main` (commit `6baea5a` + merge `f84aa4b`). Gates green (`pytest` 135 passed, `ruff check`, `ruff format --check`, `mypy` strict). Notes: `OpenAISettings` loads env vars via `pydantic-settings` (`SecretStr` API key + optional `OPENAI_DIAGRAM_MODEL`); `OpenAIWhisperTranscriber` enforces seek/size guards and sanitised filenames; `OpenAIChatNoteGenerator` encodes the LLM Output Contract with fence/JSON unwrapping and one deterministic repair pass; `OpenAIDiagramAgent` + `DiagramEnrichingNoteGenerator` preserve the `NoteGenerator` protocol surface and support AST merging via `merge_diagram_into_document`.
 
 **Branch:** `feat/openai-adapter`
 
@@ -185,10 +187,10 @@ class TemplateRegistry(Protocol):
 |---|---|---|
 | 0 | — | ✅ merged |
 | 1 | 0 | ✅ merged |
-| 2 | 1 | ⏰ next |
-| 3 | 1 | — |
-| 4 | 1 (+2 contracts) | — |
-| 5 | 1, 3 | — |
+| 2 | 1 | ✅ merged |
+| 3 | 1 | ✅ merged |
+| 4 | 1 (+2 contracts) | ✅ merged |
+| 5 | 1, 3 | ⏰ next |
 | 6 | 2, 4, 5 | — |
 | 7 | all | — |
 

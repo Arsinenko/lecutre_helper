@@ -1,17 +1,5 @@
 # Project Guidelines & AI Agent Instructions (`agents.md`)
 
-## ⚠️ Active Worktree Instructions (session-local — read first)
-
-> **Temporary guidance for the current agent session only. Delete this section before requesting or performing any merge to `main`.**
-
-- **Assigned agent:** OpenCode
-- **Phase:** Phase 3 — Markdown directive dialect + sanitizer policy (see `PLAN.md`)
-- **Branch / worktree:** `feat/markdown-dialect` @ `/home/kim/.local/share/opencode/worktree/2fef6c/feat/markdown-dialect`
-- Work **only** inside this worktree and on this branch. Do not check out, modify, or delete `main` or any other branch or worktree.
-- Do not merge, rebase, or cherry-pick anywhere. Commit only to `feat/markdown-dialect`.
-- All rules below still apply (quality gates: `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .`; file tools only; never commit to `main`).
-- **Merging to `main` happens only when the user explicitly requests it.** When that request arrives: remove this section, commit the removal on this branch, and then follow the project's merge workflow.
-
 ## 1. Project Overview
 
 This project is a Python-based REST API designed to generate rich, structured study notes (summaries) from academic lectures.

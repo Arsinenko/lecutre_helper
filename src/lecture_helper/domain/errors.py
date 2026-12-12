@@ -19,6 +19,18 @@ class AudioValidationError(LectureHelperError):
     default_code: ClassVar[str] = "audio_invalid"
 
 
+class InvalidRequestError(LectureHelperError):
+    """Raised when the request itself is structurally invalid.
+
+    Covers the wrong source combination (``file`` XOR ``text``), invalid generation
+    options, and malformed bilingual settings.  Sub-codes such as ``invalid_source``,
+    ``options_validation`` and ``bilingual_invalid`` keep the API envelope stable while
+    letting clients branch on the reason (issue B2).
+    """
+
+    default_code: ClassVar[str] = "invalid_request"
+
+
 class EmptyTranscriptError(LectureHelperError):
     """Raised when a transcript is missing or too short to be useful."""
 

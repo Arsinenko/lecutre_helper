@@ -334,7 +334,9 @@ async def test_missing_or_both_inputs_and_short_transcript_return_400() -> None:
         resp_short = await client.post("/notes", data={"text": "too short"})
 
     assert resp_empty.status_code == 400
+    assert resp_empty.json()["code"] == "invalid_source"
     assert resp_both.status_code == 400
+    assert resp_both.json()["code"] == "invalid_source"
     assert resp_short.status_code == 400
     assert resp_short.json()["code"] == "empty_transcript"
 
@@ -360,10 +362,49 @@ async def test_bilingual_shorthand_and_invalid_options() -> None:
             "/notes",
             data={"text": LONG_TRANSCRIPT, "language": "INVALID_LANG"},
         )
+        bad_json = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "bilingual": "{not-json"},
+        )
 
     assert ok.status_code == 200
     assert generator.seen_options[0].bilingual is not None
     assert generator.seen_options[0].bilingual.primary_language == "es"
     assert generator.seen_options[0].bilingual.secondary_language == "en"
     assert bad_bi.status_code == 422
+    assert bad_bi.json()["code"] == "bilingual_invalid"
     assert bad_lang.status_code == 422
+    assert bad_lang.json()["code"] == "options_validation"
+    assert bad_json.status_code == 422
+    assert bad_json.json()["code"] == "bilingual_invalid"
+
+
+async def test_invalid_form_field_returns_request_validation_envelope() -> None:
+    """Issue B2: FastAPI request-validation failures use the standard {detail, code} envelope."""
+    app, _, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        bad_format = await client.post("/notes", data={"text": LONG_TRANSCRIPT, "format": "docx"})
+        bad_ratio = await client.post(
+            "/notes", data={"text": LONG_TRANSCRIPT, "essentials_ratio": "abc"}
+        )
+
+    for resp in (bad_format, bad_ratio):
+        assert resp.status_code == 422
+        body = resp.json()
+        assert body["code"] == "request_validation"
+        assert isinstance(body["detail"], str)
+        assert body["detail"]
+
+
+async def test_unknown_path_returns_404_with_standard_envelope() -> None:
+    """Issue B2: plain HTTP exceptions (404/405) are normalised into the envelope too."""
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/does-not-exist")
+
+    assert resp.status_code == 404
+    body = resp.json()
+    assert body["code"] == "http_error_404"
+    assert isinstance(body["detail"], str)

@@ -9,7 +9,9 @@ from contextlib import asynccontextmanager
 from typing import Annotated, BinaryIO, Final, cast
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
+from scalar_fastapi import get_scalar_api_reference
 
 from lecture_helper.api.deps import (
     get_audio_validator,
@@ -159,6 +161,13 @@ def create_app() -> FastAPI:
     @application.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get("/scalar", include_in_schema=False)
+    async def scalar_docs() -> HTMLResponse:
+        return get_scalar_api_reference(
+            openapi_url=application.openapi_url or "/openapi.json",
+            title=application.title,
+        )
 
     @application.post("/notes")
     async def create_notes(

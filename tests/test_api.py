@@ -144,6 +144,17 @@ async def test_healthz_returns_ok() -> None:
     assert resp.json() == {"status": "ok"}
 
 
+async def test_scalar_docs_returns_html_referencing_openapi() -> None:
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/scalar")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert "/openapi.json" in resp.text
+    assert "Lecture Helper API" in resp.text
+
+
 async def test_text_to_html_returns_200_with_disposition_and_interactive_html() -> None:
     app, _, generator, _ = _build_test_app()
     transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]

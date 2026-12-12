@@ -31,6 +31,16 @@ class InvalidRequestError(LectureHelperError):
     default_code: ClassVar[str] = "invalid_request"
 
 
+class ConfigurationError(LectureHelperError):
+    """Raised when the service is misconfigured (e.g. missing credentials).
+
+    Mapped to 503 so a missing ``OPENAI_API_KEY`` never surfaces as an opaque 500
+    (issue B5).
+    """
+
+    default_code: ClassVar[str] = "configuration_error"
+
+
 class EmptyTranscriptError(LectureHelperError):
     """Raised when a transcript is missing or too short to be useful."""
 

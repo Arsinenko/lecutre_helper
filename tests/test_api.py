@@ -157,6 +157,34 @@ async def test_healthz_returns_ok() -> None:
     assert resp.json() == {"status": "ok"}
 
 
+async def test_readyz_and_notes_report_configuration_error_without_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue B5: missing/blank credentials become 503 configuration_error, not an opaque 500."""
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        readyz = await client.get("/readyz")
+        notes = await client.post("/notes", data={"text": LONG_TRANSCRIPT})
+
+    assert readyz.status_code == 503
+    assert readyz.json()["code"] == "configuration_error"
+    assert notes.status_code == 503
+    assert notes.json()["code"] == "configuration_error"
+
+
+async def test_readyz_ok_when_api_key_is_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/readyz")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ready"}
+
+
 async def test_scalar_docs_returns_html_referencing_openapi() -> None:
     app = create_app()
     transport = httpx.ASGITransport(app=app)

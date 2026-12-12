@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from lecture_helper.api.deps import (
     get_audio_validator,
     get_lecture_processing_service,
+    get_openai_settings,
 )
 from lecture_helper.api.errors import (
     http_exception_handler,
@@ -164,6 +165,17 @@ def create_app() -> FastAPI:
     @application.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get("/readyz")
+    async def readyz() -> dict[str, str]:
+        """Report configuration readiness (issue B5).
+
+        Calls the settings provider directly: raises ``ConfigurationError`` (503
+        with code ``configuration_error``) when required environment variables are
+        missing or invalid.  Never touches the network.
+        """
+        get_openai_settings()
+        return {"status": "ready"}
 
     @application.get("/scalar", include_in_schema=False)
     async def scalar_docs() -> HTMLResponse:

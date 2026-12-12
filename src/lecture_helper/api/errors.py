@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from lecture_helper.domain.errors import (
     AudioValidationError,
+    ConfigurationError,
     EmptyTranscriptError,
     GenerationFailedError,
     InvalidRequestError,
@@ -45,6 +46,8 @@ def domain_error_to_http_status(exc: LectureHelperError) -> int:
         if exc.code == "invalid_source":
             return status.HTTP_400_BAD_REQUEST
         return status.HTTP_422_UNPROCESSABLE_CONTENT
+    if isinstance(exc, ConfigurationError):
+        return status.HTTP_503_SERVICE_UNAVAILABLE
     if isinstance(exc, TemplateNotAllowedError):
         return status.HTTP_422_UNPROCESSABLE_CONTENT
     if isinstance(exc, (TranscriptionFailedError, GenerationFailedError)):

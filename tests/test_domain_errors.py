@@ -4,6 +4,7 @@ import pytest
 
 from lecture_helper.domain.errors import (
     AudioValidationError,
+    ConfigurationError,
     EmptyTranscriptError,
     GenerationFailedError,
     InvalidRequestError,
@@ -16,6 +17,7 @@ from lecture_helper.domain.errors import (
 ERROR_CODES: list[tuple[type[LectureHelperError], str]] = [
     (AudioValidationError, "audio_invalid"),
     (InvalidRequestError, "invalid_request"),
+    (ConfigurationError, "configuration_error"),
     (EmptyTranscriptError, "empty_transcript"),
     (TemplateNotAllowedError, "template_not_allowed"),
     (TranscriptionFailedError, "transcription_failed"),

@@ -22,6 +22,7 @@ from lecture_helper.adapters.rendering import (
 )
 from lecture_helper.adapters.settings import OpenAISettings
 from lecture_helper.adapters.transcription.openai_whisper import OpenAIWhisperTranscriber
+from lecture_helper.api.settings import ApiSettings
 from lecture_helper.domain.interfaces import (
     AudioTranscriber,
     DocumentRenderer,
@@ -55,9 +56,17 @@ def get_openai_settings() -> OpenAISettings:
     return OpenAISettings()  # type: ignore[call-arg]
 
 
-def get_audio_validator() -> AudioValidator:
-    """Provide the pure-logic audio validator."""
-    return AudioValidator()
+@lru_cache(maxsize=1)
+def get_api_settings() -> ApiSettings:
+    """Load API-layer settings once from environment variables / ``.env``."""
+    return ApiSettings()
+
+
+def get_audio_validator(
+    settings: Annotated[ApiSettings, Depends(get_api_settings)],
+) -> AudioValidator:
+    """Provide the audio validator bounded by ``MAX_UPLOAD_BYTES`` (issue B1)."""
+    return AudioValidator(max_bytes=settings.max_upload_bytes)
 
 
 def get_template_registry() -> TemplateRegistry:

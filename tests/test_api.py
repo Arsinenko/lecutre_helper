@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import BinaryIO
 
 import httpx
@@ -16,9 +17,11 @@ from lecture_helper.adapters.rendering import (
 from lecture_helper.adapters.rendering.weasyprint_pdf import UrlFetcher
 from lecture_helper.api.app import create_app
 from lecture_helper.api.deps import (
+    get_api_settings,
     get_audio_validator,
     get_document_renderer,
     get_note_generator,
+    get_openai_settings,
     get_transcriber,
 )
 from lecture_helper.domain.errors import (
@@ -63,6 +66,16 @@ LONG_TRANSCRIPT = (
     "Today we study market equilibrium, supply and demand curves, and how prices adjust "
     "to clear excess demand or excess supply in competitive markets."
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_settings_caches() -> Iterator[None]:
+    """Keep env-driven settings caches from leaking state between tests."""
+    get_api_settings.cache_clear()
+    get_openai_settings.cache_clear()
+    yield
+    get_api_settings.cache_clear()
+    get_openai_settings.cache_clear()
 
 
 class FakeTranscriber:
@@ -229,6 +242,24 @@ async def test_oversize_audio_returns_413() -> None:
 
     assert resp.status_code == 413
     assert resp.json()["code"] == "audio_too_large"
+    assert transcriber.seen_filenames == []
+
+
+async def test_max_upload_bytes_env_caps_api_upload(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue B1: ``MAX_UPLOAD_BYTES`` must bound the API-layer upload, not just Whisper."""
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", "64")
+    app, transcriber, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            files={"file": ("big.mp3", b"x" * 128, "audio/mpeg")},
+        )
+
+    assert resp.status_code == 413
+    body = resp.json()
+    assert body["code"] == "audio_too_large"
+    assert "64" in body["detail"]
     assert transcriber.seen_filenames == []
 
 

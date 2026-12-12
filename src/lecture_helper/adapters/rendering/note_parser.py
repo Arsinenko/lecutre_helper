@@ -202,6 +202,13 @@ class MarkdownNoteParser:
                     current.blocks.append(FormulaBlock(latex=token.content, display=True))
                 idx += 1
                 continue
+            if token.type == "html_block":
+                if current is not None:
+                    raw_html = token.content.rstrip()
+                    if raw_html:
+                        current.blocks.append(ParagraphBlock(text=raw_html))
+                idx += 1
+                continue
             if token.type == _CONTAINER_OPEN:
                 close_idx = _find_matching_close(tokens, idx)
                 if close_idx is None:  # pragma: no cover - a close token always exists

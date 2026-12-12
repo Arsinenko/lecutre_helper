@@ -1,0 +1,14 @@
+# Runtime dependencies for non-uv (pip) installations.
+# Keep in sync with [project.dependencies] in pyproject.toml.
+fastapi
+python-multipart
+scalar-fastapi
+uvicorn[standard]
+pydantic>=2
+pydantic-settings
+openai
+markdown-it-py
+mdit-py-plugins
+jinja2
+nh3
+weasyprint

@@ -93,8 +93,13 @@ docker run --rm -p 8000:8000 --env-file .env lecture-helper
 
 ## API Usage Examples
 
-- Health check: `GET http://localhost:8000/healthz`
+- Health check (liveness): `GET http://localhost:8000/healthz`
+- Readiness check (configuration sanity, no network): `GET http://localhost:8000/readyz`
 - Scalar API Reference: `http://localhost:8000/scalar`
+- All error responses share one envelope: `{"detail": "<message>", "code": "<machine_code>"}`
+  (e.g. `invalid_source` 400, `audio_too_large` 413, `audio_unsupported_mime` 415,
+  `options_validation` / `template_not_allowed` 422, `transcription_failed` /
+  `generation_failed` 502, `rendering_failed` 500, `configuration_error` 503).
 
 ### Text → Interactive HTML
 

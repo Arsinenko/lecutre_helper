@@ -3,7 +3,7 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
-**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ✅ Phase 5 done (merged) · ✅ Phase 6 done (merged) · ⏰ Phase 7 next.
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ✅ Phase 5 done (merged) · ✅ Phase 6 done (merged) · ✅ Phase 7 done (merged).
 
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 
@@ -176,6 +176,8 @@ class TemplateRegistry(Protocol):
 
 ## Phase 7 — Hardening, Docker & docs
 
+**Status:** ✅ DONE — merged into `main` (commit `004dba5`). Gates green (`pytest` 209 passed, `ruff check`, `ruff format --check`, `mypy` strict). Notes: added E2E pipeline tests (`audio → PDF`, `text → HTML`) and AST boundary check for `services/`; fixed `MarkdownNoteParser` to preserve `html_block` bilingual elements; added 28-case adversarial XSS/SSRF sanitizer corpus; added `Dockerfile`, `docker-compose.yml`, `requirements.txt`, and `README.md` with `uv`, non-`uv` (`venv`/`pip`), and Docker run commands.
+
 **Branch:** `chore/hardening-docs`
 
 - End-to-end test with all-fake adapters (audio bytes → pdf bytes and text → html bytes).
@@ -198,19 +200,19 @@ class TemplateRegistry(Protocol):
 | 4 | 1 (+2 contracts) | ✅ merged |
 | 5 | 1, 3 | ✅ merged |
 | 6 | 2, 4, 5 | ✅ merged |
-| 7 | all | ⏰ next |
+| 7 | all | ✅ merged |
 
 Phases 3 and 4 are independent of each other → can be built in parallel branches off `main` after Phase 2.
 
 ## Acceptance checklist (definition of done)
 
-- [ ] `uv run pytest` green; every feature has a unit test; OpenAI/filesystem/PDF mocked.
-- [ ] `uv run mypy .` strict clean; `uv run ruff check .` + `ruff format --check .` clean.
-- [ ] Core services import **only** domain abstractions (grep-enforced review of `services/` imports).
-- [ ] HTML output self-contained: no external URL fetches; SVG allowlist preserved.
-- [ ] `@media print` rules drive both HTML print and PDF.
-- [ ] Secrets only from env; template names allowlisted.
-- [ ] Nothing merged to `main` without explicit user approval.
+- [x] `uv run pytest` green; every feature has a unit test; OpenAI/filesystem/PDF mocked.
+- [x] `uv run mypy .` strict clean; `uv run ruff check .` + `ruff format --check .` clean.
+- [x] Core services import **only** domain abstractions (grep-enforced review of `services/` imports).
+- [x] HTML output self-contained: no external URL fetches; SVG allowlist preserved.
+- [x] `@media print` rules drive both HTML print and PDF.
+- [x] Secrets only from env; template names allowlisted.
+- [x] Nothing merged to `main` without explicit user approval.
 
 ## Risks / decisions to confirm with user
 

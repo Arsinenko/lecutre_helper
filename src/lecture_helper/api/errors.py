@@ -1,16 +1,21 @@
-"""Domain error to HTTP status code mapping for the FastAPI layer (Phase 6)."""
+"""Domain error to HTTP status code mapping (Phase 6) and error-envelope normalisation (B2)."""
 
 from __future__ import annotations
 
-from typing import Final
+from collections.abc import Sequence
+from typing import Any, Final
 
 from fastapi import Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from lecture_helper.domain.errors import (
     AudioValidationError,
+    ConfigurationError,
     EmptyTranscriptError,
     GenerationFailedError,
+    InvalidRequestError,
     LectureHelperError,
     RenderingFailedError,
     TemplateNotAllowedError,
@@ -37,6 +42,12 @@ def domain_error_to_http_status(exc: LectureHelperError) -> int:
         return status.HTTP_400_BAD_REQUEST
     if isinstance(exc, EmptyTranscriptError):
         return status.HTTP_400_BAD_REQUEST
+    if isinstance(exc, InvalidRequestError):
+        if exc.code == "invalid_source":
+            return status.HTTP_400_BAD_REQUEST
+        return status.HTTP_422_UNPROCESSABLE_CONTENT
+    if isinstance(exc, ConfigurationError):
+        return status.HTTP_503_SERVICE_UNAVAILABLE
     if isinstance(exc, TemplateNotAllowedError):
         return status.HTTP_422_UNPROCESSABLE_CONTENT
     if isinstance(exc, (TranscriptionFailedError, GenerationFailedError)):
@@ -51,4 +62,35 @@ async def lecture_helper_error_handler(_request: Request, exc: LectureHelperErro
     return JSONResponse(
         status_code=domain_error_to_http_status(exc),
         content={"detail": str(exc), "code": exc.code},
+    )
+
+
+def _format_validation_errors(errors: Sequence[Any]) -> str:
+    """Render FastAPI validation error entries as one human-readable string."""
+    parts: list[str] = []
+    for err in errors:
+        location = ".".join(str(part) for part in err.get("loc", ()))
+        message = str(err.get("msg", "invalid value"))
+        parts.append(f"{location}: {message}" if location else message)
+    return "; ".join(parts) or "invalid request"
+
+
+async def request_validation_error_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Normalise FastAPI request-validation failures into the standard envelope (B2)."""
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={
+            "detail": _format_validation_errors(exc.errors()),
+            "code": "request_validation",
+        },
+    )
+
+
+async def http_exception_handler(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    """Normalise plain HTTP exceptions (e.g. 404/405) into the standard envelope (B2)."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc.detail), "code": f"http_error_{exc.status_code}"},
     )

@@ -8,11 +8,11 @@ the GUI can build against now.
 
 | ID | Title | Severity | Status |
 |---|---|---|---|
-| B1 | `MAX_UPLOAD_BYTES` env var is not wired into the API-layer upload limit | High | Open |
-| B2 | Error envelope is inconsistent across the three error paths | Medium | Open |
+| B1 | `MAX_UPLOAD_BYTES` env var is not wired into the API-layer upload limit | High | Fixed (`fix/backend-issues`) |
+| B2 | Error envelope is inconsistent across the three error paths | Medium | Fixed (`fix/backend-issues`) |
 | B3 | Synchronous pipeline: no progress, cancel, or result re-download | High | **Planned** (PO confirmed) |
 | B4 | No CORS support — browser clients (incl. Flutter Web) are blocked | Medium | **Planned** (PO confirmed) |
-| B5 | Misconfiguration surfaces as opaque 500; `/healthz` is static | Medium | Open |
+| B5 | Misconfiguration surfaces as opaque 500; `/healthz` is static | Medium | Fixed (`fix/backend-issues`) |
 | B6 | No rate limiting / abuse protection on a paid-upstream endpoint | Low | Open |
 
 ---
@@ -52,6 +52,10 @@ Add an API test that monkeypatches `MAX_UPLOAD_BYTES` below the default and asse
 whose message cites the env limit (and one above the default that is still capped by the
 spool guard if that remains the intent).
 
+**Resolution:** new `api/settings.py` (`ApiSettings`, all-default env-driven fields) and
+`get_audio_validator` now constructs `AudioValidator(max_bytes=settings.max_upload_bytes)`;
+covered by `test_max_upload_bytes_env_caps_api_upload`.
+
 ---
 
 ## B2 — Error envelope is inconsistent across the three error paths
@@ -74,6 +78,11 @@ spool guard if that remains the intent).
 and `StarletteHTTPException` → `{"detail": msg, "code": "http_error_<status>"}` (or a small
 set of stable codes). Also document the full `code` → HTTP status table in the README so
 clients don't have to reverse-engineer it from `api/errors.py`.
+
+**Resolution:** new `InvalidRequestError` replaces the explicit `HTTPException` raises with
+stable sub-codes — `invalid_source` (400), `options_validation` / `bilingual_invalid` (422);
+handlers normalise `RequestValidationError` → `request_validation` (422) and
+`StarletteHTTPException` → `http_error_<status>` into the same `{detail, code}` envelope.
 
 ---
 
@@ -151,6 +160,10 @@ headers will.
 `GET /readyz` that reports configuration sanity; map configuration errors to
 `503` with `code: "configuration_error"` inside the standard envelope (interacts with B2).
 
+**Resolution:** `get_openai_settings` wraps the settings load in a new `ConfigurationError`
+(mapped to 503, `code: configuration_error`); added `GET /readyz` (reports configuration
+readiness without network access). `/healthz` intentionally remains a pure liveness probe.
+
 ---
 
 ## B6 — No rate limiting / abuse protection (low, operational)
@@ -177,9 +190,10 @@ reverse proxy), an idempotency key header (pairs with B3), and deployment-level 
 
 ## Suggested next steps
 
-- **B1** and **B2** are small, self-contained fixes (plus tests) — can be done on
-  `fix/audio-validator-wiring` and `fix/error-envelope` branches per the repo workflow,
-  pending approval.
+- **B1**, **B2** and **B5** are implemented on branch `fix/backend-issues` (gates green),
+  pending review/merge.
 - **B3/B4** are confirmed planned; once their contracts are fixed, update `GUI_PLAN.md`
   (R1, R4, R5) and the GUI's data layer to target the job endpoints instead of the
   elapsed-timer workaround.
+- **B6** needs a deployment decision (rate-limiting tool, auth model, exposure scope)
+  before implementation.

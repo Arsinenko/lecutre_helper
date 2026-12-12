@@ -8,17 +8,28 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, BinaryIO, Final, cast
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
 from scalar_fastapi import get_scalar_api_reference
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from lecture_helper.api.deps import (
     get_audio_validator,
     get_lecture_processing_service,
+    get_openai_settings,
 )
-from lecture_helper.api.errors import lecture_helper_error_handler
-from lecture_helper.domain.errors import AudioValidationError, LectureHelperError
+from lecture_helper.api.errors import (
+    http_exception_handler,
+    lecture_helper_error_handler,
+    request_validation_error_handler,
+)
+from lecture_helper.domain.errors import (
+    AudioValidationError,
+    InvalidRequestError,
+    LectureHelperError,
+)
 from lecture_helper.domain.models import (
     AudioSource,
     BilingualSettings,
@@ -43,38 +54,26 @@ def _parse_bilingual(raw: str | None) -> BilingualSettings | None:
         try:
             payload = json.loads(cleaned)
         except json.JSONDecodeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="bilingual must be valid JSON or 'primary:secondary'",
-            ) from exc
+            msg = "bilingual must be valid JSON or 'primary:secondary'"
+            raise InvalidRequestError(msg, code="bilingual_invalid") from exc
         if not isinstance(payload, dict):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="bilingual JSON must be an object",
-            )
+            msg = "bilingual JSON must be an object"
+            raise InvalidRequestError(msg, code="bilingual_invalid")
         try:
             return BilingualSettings.model_validate(payload)
         except ValidationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(exc),
-            ) from exc
+            raise InvalidRequestError(str(exc), code="bilingual_invalid") from exc
 
     parts = cleaned.split(":", maxsplit=1)
     if len(parts) != 2:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="bilingual must be JSON or 'primary:secondary' (e.g. 'es:en')",
-        )
+        msg = "bilingual must be JSON or 'primary:secondary' (e.g. 'es:en')"
+        raise InvalidRequestError(msg, code="bilingual_invalid")
     try:
         return BilingualSettings(
             primary_language=parts[0].strip(), secondary_language=parts[1].strip()
         )
     except ValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        ) from exc
+        raise InvalidRequestError(str(exc), code="bilingual_invalid") from exc
 
 
 def _build_options(
@@ -97,10 +96,7 @@ def _build_options(
             essentials_ratio=essentials_ratio,
         )
     except ValidationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        ) from exc
+        raise InvalidRequestError(str(exc), code="options_validation") from exc
 
 
 async def _copy_upload_to_spool(
@@ -157,10 +153,29 @@ def create_app() -> FastAPI:
         LectureHelperError,
         lecture_helper_error_handler,  # type: ignore[arg-type]
     )
+    application.add_exception_handler(
+        RequestValidationError,
+        request_validation_error_handler,  # type: ignore[arg-type]
+    )
+    application.add_exception_handler(
+        StarletteHTTPException,
+        http_exception_handler,  # type: ignore[arg-type]
+    )
 
     @application.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get("/readyz")
+    async def readyz() -> dict[str, str]:
+        """Report configuration readiness (issue B5).
+
+        Calls the settings provider directly: raises ``ConfigurationError`` (503
+        with code ``configuration_error``) when required environment variables are
+        missing or invalid.  Never touches the network.
+        """
+        get_openai_settings()
+        return {"status": "ready"}
 
     @application.get("/scalar", include_in_schema=False)
     async def scalar_docs() -> HTMLResponse:
@@ -186,10 +201,8 @@ def create_app() -> FastAPI:
         has_file = file is not None
         has_text = text is not None and bool(text.strip())
         if has_file == has_text:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="provide exactly one of 'file' or 'text'",
-            )
+            msg = "provide exactly one of 'file' or 'text'"
+            raise InvalidRequestError(msg, code="invalid_source")
 
         options = _build_options(
             template=template,

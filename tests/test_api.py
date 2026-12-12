@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import BinaryIO
 
 import httpx
@@ -16,9 +17,11 @@ from lecture_helper.adapters.rendering import (
 from lecture_helper.adapters.rendering.weasyprint_pdf import UrlFetcher
 from lecture_helper.api.app import create_app
 from lecture_helper.api.deps import (
+    get_api_settings,
     get_audio_validator,
     get_document_renderer,
     get_note_generator,
+    get_openai_settings,
     get_transcriber,
 )
 from lecture_helper.domain.errors import (
@@ -63,6 +66,16 @@ LONG_TRANSCRIPT = (
     "Today we study market equilibrium, supply and demand curves, and how prices adjust "
     "to clear excess demand or excess supply in competitive markets."
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_settings_caches() -> Iterator[None]:
+    """Keep env-driven settings caches from leaking state between tests."""
+    get_api_settings.cache_clear()
+    get_openai_settings.cache_clear()
+    yield
+    get_api_settings.cache_clear()
+    get_openai_settings.cache_clear()
 
 
 class FakeTranscriber:
@@ -142,6 +155,34 @@ async def test_healthz_returns_ok() -> None:
         resp = await client.get("/healthz")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
+
+
+async def test_readyz_and_notes_report_configuration_error_without_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue B5: missing/blank credentials become 503 configuration_error, not an opaque 500."""
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        readyz = await client.get("/readyz")
+        notes = await client.post("/notes", data={"text": LONG_TRANSCRIPT})
+
+    assert readyz.status_code == 503
+    assert readyz.json()["code"] == "configuration_error"
+    assert notes.status_code == 503
+    assert notes.json()["code"] == "configuration_error"
+
+
+async def test_readyz_ok_when_api_key_is_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/readyz")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ready"}
 
 
 async def test_scalar_docs_returns_html_referencing_openapi() -> None:
@@ -232,6 +273,24 @@ async def test_oversize_audio_returns_413() -> None:
     assert transcriber.seen_filenames == []
 
 
+async def test_max_upload_bytes_env_caps_api_upload(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue B1: ``MAX_UPLOAD_BYTES`` must bound the API-layer upload, not just Whisper."""
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", "64")
+    app, transcriber, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            files={"file": ("big.mp3", b"x" * 128, "audio/mpeg")},
+        )
+
+    assert resp.status_code == 413
+    body = resp.json()
+    assert body["code"] == "audio_too_large"
+    assert "64" in body["detail"]
+    assert transcriber.seen_filenames == []
+
+
 @pytest.mark.parametrize("bad_template", ["unknown", "../../etc/passwd"])
 async def test_unknown_or_traversal_template_returns_422(bad_template: str) -> None:
     app, _, _, _ = _build_test_app()
@@ -303,7 +362,9 @@ async def test_missing_or_both_inputs_and_short_transcript_return_400() -> None:
         resp_short = await client.post("/notes", data={"text": "too short"})
 
     assert resp_empty.status_code == 400
+    assert resp_empty.json()["code"] == "invalid_source"
     assert resp_both.status_code == 400
+    assert resp_both.json()["code"] == "invalid_source"
     assert resp_short.status_code == 400
     assert resp_short.json()["code"] == "empty_transcript"
 
@@ -329,10 +390,49 @@ async def test_bilingual_shorthand_and_invalid_options() -> None:
             "/notes",
             data={"text": LONG_TRANSCRIPT, "language": "INVALID_LANG"},
         )
+        bad_json = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "bilingual": "{not-json"},
+        )
 
     assert ok.status_code == 200
     assert generator.seen_options[0].bilingual is not None
     assert generator.seen_options[0].bilingual.primary_language == "es"
     assert generator.seen_options[0].bilingual.secondary_language == "en"
     assert bad_bi.status_code == 422
+    assert bad_bi.json()["code"] == "bilingual_invalid"
     assert bad_lang.status_code == 422
+    assert bad_lang.json()["code"] == "options_validation"
+    assert bad_json.status_code == 422
+    assert bad_json.json()["code"] == "bilingual_invalid"
+
+
+async def test_invalid_form_field_returns_request_validation_envelope() -> None:
+    """Issue B2: FastAPI request-validation failures use the standard {detail, code} envelope."""
+    app, _, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        bad_format = await client.post("/notes", data={"text": LONG_TRANSCRIPT, "format": "docx"})
+        bad_ratio = await client.post(
+            "/notes", data={"text": LONG_TRANSCRIPT, "essentials_ratio": "abc"}
+        )
+
+    for resp in (bad_format, bad_ratio):
+        assert resp.status_code == 422
+        body = resp.json()
+        assert body["code"] == "request_validation"
+        assert isinstance(body["detail"], str)
+        assert body["detail"]
+
+
+async def test_unknown_path_returns_404_with_standard_envelope() -> None:
+    """Issue B2: plain HTTP exceptions (404/405) are normalised into the envelope too."""
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/does-not-exist")
+
+    assert resp.status_code == 404
+    body = resp.json()
+    assert body["code"] == "http_error_404"
+    assert isinstance(body["detail"], str)

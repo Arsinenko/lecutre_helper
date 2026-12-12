@@ -11,6 +11,7 @@ from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends
+from pydantic import ValidationError
 
 from lecture_helper.adapters.generation.openai_notes import OpenAIChatNoteGenerator
 from lecture_helper.adapters.rendering import (
@@ -22,6 +23,8 @@ from lecture_helper.adapters.rendering import (
 )
 from lecture_helper.adapters.settings import OpenAISettings
 from lecture_helper.adapters.transcription.openai_whisper import OpenAIWhisperTranscriber
+from lecture_helper.api.settings import ApiSettings
+from lecture_helper.domain.errors import ConfigurationError
 from lecture_helper.domain.interfaces import (
     AudioTranscriber,
     DocumentRenderer,
@@ -51,13 +54,33 @@ class _PreSanitizedDocumentPassthrough:
 
 @lru_cache(maxsize=1)
 def get_openai_settings() -> OpenAISettings:
-    """Load OpenAI settings once from environment variables / ``.env``."""
-    return OpenAISettings()  # type: ignore[call-arg]
+    """Load OpenAI settings once from environment variables / ``.env``.
+
+    Raises :class:`ConfigurationError` (mapped to 503) when required environment
+    variables are missing or invalid, so misconfiguration never surfaces as an
+    opaque 500 (issue B5).
+    """
+    try:
+        return OpenAISettings()  # type: ignore[call-arg]
+    except ValidationError as exc:
+        msg = (
+            "OpenAI configuration is invalid or incomplete; "
+            "check OPENAI_API_KEY and related environment variables"
+        )
+        raise ConfigurationError(msg, code="configuration_error") from exc
 
 
-def get_audio_validator() -> AudioValidator:
-    """Provide the pure-logic audio validator."""
-    return AudioValidator()
+@lru_cache(maxsize=1)
+def get_api_settings() -> ApiSettings:
+    """Load API-layer settings once from environment variables / ``.env``."""
+    return ApiSettings()
+
+
+def get_audio_validator(
+    settings: Annotated[ApiSettings, Depends(get_api_settings)],
+) -> AudioValidator:
+    """Provide the audio validator bounded by ``MAX_UPLOAD_BYTES`` (issue B1)."""
+    return AudioValidator(max_bytes=settings.max_upload_bytes)
 
 
 def get_template_registry() -> TemplateRegistry:

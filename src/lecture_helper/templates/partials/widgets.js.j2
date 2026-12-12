@@ -1,0 +1,94 @@
+(function initDomainWidgets() {
+  var registry = Object.create(null);
+
+  function mountFormulaCalculator(host) {
+    var formula = host.getAttribute("data-formula") || "a + b";
+    var varsAttr = host.getAttribute("data-vars") || "a,b";
+    var varNames = varsAttr
+      .split(",")
+      .map(function (v) {
+        return v.trim();
+      })
+      .filter(Boolean);
+
+    var container = document.createElement("div");
+    container.className = "widget-slot";
+
+    var title = document.createElement("div");
+    title.className = "toolbar__label";
+    title.textContent = "Formula calculator: " + formula;
+    container.appendChild(title);
+
+    var row = document.createElement("div");
+    row.className = "widget-calc__row";
+
+    var inputs = {};
+    varNames.forEach(function (name) {
+      var label = document.createElement("label");
+      label.textContent = name + " = ";
+      var input = document.createElement("input");
+      input.type = "number";
+      input.step = "any";
+      input.value = "1";
+      input.className = "widget-calc__input";
+      input.setAttribute("data-var", name);
+      label.appendChild(input);
+      row.appendChild(label);
+      inputs[name] = input;
+    });
+
+    var output = document.createElement("span");
+    output.className = "widget-calc__result";
+    row.appendChild(output);
+    container.appendChild(row);
+    host.appendChild(container);
+
+    function evaluate() {
+      var op = host.getAttribute("data-op") || "sum";
+      var vals = varNames.map(function (n) {
+        return parseFloat(inputs[n].value || "0");
+      });
+      var result = 0;
+      if (op === "product") {
+        result = vals.reduce(function (acc, v) {
+          return acc * v;
+        }, 1);
+      } else if (op === "ratio" && vals.length >= 2) {
+        result = vals[1] === 0 ? NaN : vals[0] / vals[1];
+      } else {
+        result = vals.reduce(function (acc, v) {
+          return acc + v;
+        }, 0);
+      }
+      output.textContent = isNaN(result) ? "= undefined" : "= " + Number(result.toFixed(4));
+    }
+
+    varNames.forEach(function (name) {
+      inputs[name].addEventListener("input", evaluate);
+    });
+    evaluate();
+  }
+
+  var api = {
+    register: function (name, mountFn) {
+      if (typeof name === "string" && typeof mountFn === "function") {
+        registry[name] = mountFn;
+      }
+    },
+    mountAll: function (scope) {
+      var root = scope || document;
+      var nodes = root.querySelectorAll("[data-widget]");
+      nodes.forEach(function (node) {
+        var name = node.getAttribute("data-widget");
+        if (name && registry[name] && !node.getAttribute("data-widget-mounted")) {
+          node.setAttribute("data-widget-mounted", "true");
+          registry[name](node);
+        }
+      });
+    },
+  };
+
+  api.register("formula-calculator", mountFormulaCalculator);
+  window.LectureWidgets = api;
+  api.mountAll(document);
+})();

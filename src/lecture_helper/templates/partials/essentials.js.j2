@@ -1,0 +1,23 @@
+(function initEssentialsToggle() {
+  var STORAGE_KEY = "lh-essentials-only";
+  var btn = document.getElementById("essentials-toggle");
+  if (!btn) return;
+
+  function applyState(enabled) {
+    document.body.classList.toggle("essentials-only", enabled);
+    btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+    try {
+      window.localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
+    } catch (_err) {}
+  }
+
+  var saved = false;
+  try {
+    saved = window.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch (_err) {}
+  applyState(saved);
+
+  btn.addEventListener("click", function () {
+    applyState(!document.body.classList.contains("essentials-only"));
+  });
+})();

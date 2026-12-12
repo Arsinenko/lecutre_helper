@@ -3,7 +3,7 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
-**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ⏰ Phase 5 next.
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ✅ Phase 5 done (merged) · ⏰ Phase 6 next.
 
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 
@@ -133,6 +133,8 @@ class TemplateRegistry(Protocol):
 
 ## Phase 5 — Renderers: interactive HTML + PDF
 
+**Status:** ✅ DONE — merged into `main` (commit `9152e3b`). Gates green (`pytest` 166 passed, `ruff check`, `ruff format --check`, `mypy` strict). Notes: `StaticTemplateRegistry` enforces an allowlist frozenset (`default`, `study_guide`, `print`) with idempotent resolution; `JinjaHTMLRenderer` renders self-contained HTML (4 CSS-variable themes, TOC+ScrollSpy+progress bar, "Solo lo esencial", client-side search, `localStorage` persistence, `data-widget` registry, `@media print`) and sanitizes LLM body HTML via `Nh3HTMLSanitizer` before template assembly; `WeasyPrintRenderer` reuses the same HTML + print CSS behind a `PDFEngine` seam with `local_only_url_fetcher` SSRF guard; `DispatchingDocumentRenderer` routes by `OutputFormat`.
+
 **Branch:** `feat/interactive-html-renderer`, then `feat/pdf-renderer`
 
 ### 5.1 HTML
@@ -190,8 +192,8 @@ class TemplateRegistry(Protocol):
 | 2 | 1 | ✅ merged |
 | 3 | 1 | ✅ merged |
 | 4 | 1 (+2 contracts) | ✅ merged |
-| 5 | 1, 3 | ⏰ next |
-| 6 | 2, 4, 5 | — |
+| 5 | 1, 3 | ✅ merged |
+| 6 | 2, 4, 5 | ⏰ next |
 | 7 | all | — |
 
 Phases 3 and 4 are independent of each other → can be built in parallel branches off `main` after Phase 2.

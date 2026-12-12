@@ -5,6 +5,8 @@ description = "Generate rich, structured study notes from academic lectures (tex
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
+    "python-multipart",
+    "scalar-fastapi",
     "uvicorn[standard]",
     "pydantic>=2",
     "pydantic-settings",

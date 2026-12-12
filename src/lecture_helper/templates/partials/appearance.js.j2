@@ -1,0 +1,87 @@
+(function initAppearanceControls() {
+  var THEME_KEY = "lh-theme";
+  var FONT_KEY = "lh-font-scale";
+  var BILINGUAL_KEY = "lh-bilingual-view";
+  var MIN_SCALE = 0.8;
+  var MAX_SCALE = 1.5;
+  var STEP = 0.1;
+
+  var themeButtons = Array.prototype.slice.call(document.querySelectorAll("[data-theme-choice]"));
+  var decBtn = document.getElementById("font-decrease");
+  var resetBtn = document.getElementById("font-reset");
+  var incBtn = document.getElementById("font-increase");
+  var bilingualButtons = Array.prototype.slice.call(document.querySelectorAll("[data-bilingual-choice]"));
+
+  function applyTheme(theme) {
+    if (!theme) return;
+    document.documentElement.setAttribute("data-theme", theme);
+    themeButtons.forEach(function (btn) {
+      var active = btn.getAttribute("data-theme-choice") === theme;
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch (_err) {}
+  }
+
+  function clampScale(val) {
+    return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(val * 100) / 100));
+  }
+
+  var currentScale = 1.0;
+  function applyScale(scale) {
+    currentScale = clampScale(scale);
+    document.documentElement.style.setProperty("--font-scale", String(currentScale));
+    try {
+      window.localStorage.setItem(FONT_KEY, String(currentScale));
+    } catch (_err) {}
+  }
+
+  function applyBilingual(view) {
+    if (!view) return;
+    document.body.setAttribute("data-bilingual-view", view);
+    bilingualButtons.forEach(function (btn) {
+      btn.classList.toggle("is-active", btn.getAttribute("data-bilingual-choice") === view);
+    });
+    try {
+      window.localStorage.setItem(BILINGUAL_KEY, view);
+    } catch (_err) {}
+  }
+
+  try {
+    var savedTheme = window.localStorage.getItem(THEME_KEY);
+    if (savedTheme) applyTheme(savedTheme);
+    var savedScale = parseFloat(window.localStorage.getItem(FONT_KEY) || "1");
+    if (!isNaN(savedScale)) applyScale(savedScale);
+    var savedBilingual = window.localStorage.getItem(BILINGUAL_KEY);
+    if (savedBilingual && bilingualButtons.length) applyBilingual(savedBilingual);
+  } catch (_err) {}
+
+  themeButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      applyTheme(btn.getAttribute("data-theme-choice"));
+    });
+  });
+
+  if (decBtn) {
+    decBtn.addEventListener("click", function () {
+      applyScale(currentScale - STEP);
+    });
+  }
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      applyScale(1.0);
+    });
+  }
+  if (incBtn) {
+    incBtn.addEventListener("click", function () {
+      applyScale(currentScale + STEP);
+    });
+  }
+
+  bilingualButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      applyBilingual(btn.getAttribute("data-bilingual-choice"));
+    });
+  });
+})();

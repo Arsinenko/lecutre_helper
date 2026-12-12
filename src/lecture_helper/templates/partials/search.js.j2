@@ -1,0 +1,119 @@
+(function initClientSearch() {
+  var input = document.getElementById("search-input");
+  var countEl = document.getElementById("search-count");
+  var prevBtn = document.getElementById("search-prev");
+  var nextBtn = document.getElementById("search-next");
+  var clearBtn = document.getElementById("search-clear");
+  var root = document.getElementById("note-content");
+  if (!input || !root) return;
+
+  var hits = [];
+  var activeIndex = -1;
+
+  function clearMarks() {
+    var marks = root.querySelectorAll("mark.search-hit");
+    marks.forEach(function (mark) {
+      var parent = mark.parentNode;
+      if (!parent) return;
+      parent.replaceChild(document.createTextNode(mark.textContent || ""), mark);
+      parent.normalize();
+    });
+    hits = [];
+    activeIndex = -1;
+    updateCounter();
+  }
+
+  function updateCounter() {
+    if (!countEl) return;
+    var current = hits.length && activeIndex >= 0 ? activeIndex + 1 : 0;
+    countEl.textContent = current + " / " + hits.length;
+  }
+
+  function focusHit(index) {
+    if (!hits.length) {
+      activeIndex = -1;
+      updateCounter();
+      return;
+    }
+    hits.forEach(function (el) {
+      el.classList.remove("search-hit--active");
+    });
+    activeIndex = ((index % hits.length) + hits.length) % hits.length;
+    var target = hits[activeIndex];
+    target.classList.add("search-hit--active");
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    updateCounter();
+  }
+
+  function highlightTerm(rawQuery) {
+    clearMarks();
+    var query = (rawQuery || "").trim();
+    if (!query) return;
+    var lower = query.toLowerCase();
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || !node.parentElement) continue;
+      if (node.parentElement.closest("script, style, svg")) continue;
+      nodes.push(node);
+    }
+
+    nodes.forEach(function (textNode) {
+      var text = textNode.nodeValue || "";
+      var haystack = text.toLowerCase();
+      var idx = haystack.indexOf(lower);
+      if (idx === -1) return;
+      var frag = document.createDocumentFragment();
+      var cursor = 0;
+      while (idx !== -1) {
+        if (idx > cursor) {
+          frag.appendChild(document.createTextNode(text.slice(cursor, idx)));
+        }
+        var mark = document.createElement("mark");
+        mark.className = "search-hit";
+        mark.textContent = text.slice(idx, idx + query.length);
+        frag.appendChild(mark);
+        hits.push(mark);
+        cursor = idx + query.length;
+        idx = haystack.indexOf(lower, cursor);
+      }
+      if (cursor < text.length) {
+        frag.appendChild(document.createTextNode(text.slice(cursor)));
+      }
+      if (textNode.parentNode) {
+        textNode.parentNode.replaceChild(frag, textNode);
+      }
+    });
+
+    if (hits.length) {
+      focusHit(0);
+    } else {
+      updateCounter();
+    }
+  }
+
+  input.addEventListener("input", function () {
+    highlightTerm(input.value);
+  });
+
+  if (prevBtn) {
+    prevBtn.addEventListener("click", function () {
+      focusHit(activeIndex - 1);
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener("click", function () {
+      focusHit(activeIndex + 1);
+    });
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener("click", function () {
+      input.value = "";
+      clearMarks();
+      input.focus();
+    });
+  }
+})();

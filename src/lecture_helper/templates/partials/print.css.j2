@@ -1,0 +1,81 @@
+@page {
+  size: A4;
+  margin: 18mm 16mm;
+}
+
+@media print {
+  :root,
+  [data-theme="slate"],
+  [data-theme="forest"],
+  [data-theme="cafe"],
+  [data-theme="paper"] {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-alt: #f3f4f6;
+    --text: #111111;
+    --text-muted: #374151;
+    --border: #9ca3af;
+    --accent: #111111;
+    --accent-contrast: #ffffff;
+    --key-bg: #f8fafc;
+    --key-border: #111111;
+    --warn-bg: #fffbeb;
+    --warn-border: #92400e;
+    --example-bg: #f9fafb;
+    --example-border: #4b5563;
+    --generic-bg: #ffffff;
+    --generic-border: #6b7280;
+  }
+
+  html {
+    font-size: 11pt;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .sidebar,
+  .toolbar,
+  .reading-progress,
+  .search-box,
+  [data-widget],
+  .no-print {
+    display: none !important;
+  }
+
+  .layout {
+    display: block;
+  }
+
+  .content {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .callout,
+  .formula,
+  .formula--display,
+  table,
+  figure,
+  .figure,
+  pre,
+  blockquote {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  a {
+    color: #111111;
+    text-decoration: none;
+  }
+}

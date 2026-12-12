@@ -1,0 +1,27 @@
+<div class="toolbar__group" role="group" aria-label="Study mode">
+  <span class="toolbar__label">Mode</span>
+  <button type="button" class="btn" id="essentials-toggle" aria-pressed="false">Solo lo esencial</button>
+</div>
+
+<div class="toolbar__group" role="group" aria-label="Theme">
+  <span class="toolbar__label">Theme</span>
+  {% for theme in themes %}
+  <button type="button" class="btn" data-theme-choice="{{ theme }}" aria-pressed="{{ 'true' if theme == default_theme else 'false' }}">{{ theme | capitalize }}</button>
+  {% endfor %}
+</div>
+
+<div class="toolbar__group" role="group" aria-label="Font size">
+  <span class="toolbar__label">Font Size</span>
+  <button type="button" class="btn" id="font-decrease" aria-label="Decrease font size">A-</button>
+  <button type="button" class="btn" id="font-reset" aria-label="Reset font size">A</button>
+  <button type="button" class="btn" id="font-increase" aria-label="Increase font size">A+</button>
+</div>
+
+{% if has_bilingual %}
+<div class="toolbar__group" role="group" aria-label="Language view">
+  <span class="toolbar__label">Language</span>
+  <button type="button" class="btn is-active" data-bilingual-choice="parallel">Parallel</button>
+  <button type="button" class="btn" data-bilingual-choice="primary">Primary</button>
+  <button type="button" class="btn" data-bilingual-choice="secondary">Secondary</button>
+</div>
+{% endif %}

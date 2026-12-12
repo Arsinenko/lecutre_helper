@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ default_theme | default('slate') }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+{% include "partials/themes.css.j2" %}
+{% include "partials/base.css.j2" %}
+{% include "partials/print.css.j2" %}
+  </style>
+</head>
+<body{% if has_bilingual %} data-bilingual-view="parallel"{% endif %}>
+  <div class="reading-progress" aria-hidden="true">
+    <div
+      class="reading-progress__bar"
+      id="reading-progress-bar"
+      role="progressbar"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="0"
+    ></div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Study controls and navigation">
+      <div>
+        <p class="sidebar__title">{{ title }}</p>
+        {% if unit or topic %}
+        <p class="sidebar__meta">{{ unit }}{% if unit and topic %} &middot; {% endif %}{{ topic }}</p>
+        {% endif %}
+      </div>
+
+      <div class="toolbar">
+{% include "partials/search.html.j2" %}
+{% include "partials/appearance.html.j2" %}
+      </div>
+
+{% include "partials/toc.html.j2" %}
+    </aside>
+
+    <main class="content" id="note-content">
+      <header class="doc-header">
+        <h1 class="doc-header__title">{{ title }}</h1>
+        {% if unit or topic %}
+        <div class="doc-header__meta">
+          {% if unit %}<span><strong>Unit:</strong> {{ unit }}</span>{% endif %}
+          {% if topic %}<span><strong>Topic:</strong> {{ topic }}</span>{% endif %}
+        </div>
+        {% endif %}
+      </header>
+
+      <article class="note-body">
+{{ body_html | safe }}
+      </article>
+    </main>
+  </div>
+
+  <script>
+{% include "partials/toc.js.j2" %}
+{% include "partials/essentials.js.j2" %}
+{% include "partials/search.js.j2" %}
+{% include "partials/appearance.js.j2" %}
+{% include "partials/widgets.js.j2" %}
+  </script>
+</body>
+</html>

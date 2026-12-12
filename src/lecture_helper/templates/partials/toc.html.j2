@@ -1,0 +1,10 @@
+<nav class="toc" aria-label="Table of contents">
+  <div class="toolbar__label">Contents</div>
+  <ul class="toc__list" id="toc-list">
+    {% for item in toc_items %}
+    <li>
+      <a class="toc__link" href="#{{ item.anchor }}" data-toc-target="{{ item.anchor }}">{{ item.title }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+</nav>

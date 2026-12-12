@@ -1,0 +1,327 @@
+"""Async API tests using httpx.AsyncClient + ASGITransport (Phase 6, no uvicorn)."""
+
+from __future__ import annotations
+
+from typing import BinaryIO
+
+import httpx
+import pytest
+
+from lecture_helper.adapters.rendering import (
+    DispatchingDocumentRenderer,
+    JinjaHTMLRenderer,
+    Nh3HTMLSanitizer,
+    WeasyPrintRenderer,
+)
+from lecture_helper.adapters.rendering.weasyprint_pdf import UrlFetcher
+from lecture_helper.api.app import create_app
+from lecture_helper.api.deps import (
+    get_audio_validator,
+    get_document_renderer,
+    get_note_generator,
+    get_transcriber,
+)
+from lecture_helper.domain.errors import (
+    GenerationFailedError,
+    RenderingFailedError,
+    TranscriptionFailedError,
+)
+from lecture_helper.domain.models import GenerationOptions
+from lecture_helper.services.audio_validator import AudioValidator
+from lecture_helper.templates.registry import StaticTemplateRegistry
+
+VALID_CONTRACT_MARKDOWN = """\
+# Microeconomics
+
+**Unit:** Unit 2
+**Topic:** Supply and Demand
+
+::: summary
+| Term | Meaning |
+| --- | --- |
+| P | Price |
+
+$$
+Q_d = a - bP
+$$
+:::
+
+## Market Equilibrium
+
+Equilibrium occurs where quantity demanded equals quantity supplied.
+
+::: key Core Rule
+- Price adjusts until excess demand is zero.
+:::
+
+::: example extra
+A coffee shop raises prices on a rainy morning.
+:::
+"""
+
+LONG_TRANSCRIPT = (
+    "Today we study market equilibrium, supply and demand curves, and how prices adjust "
+    "to clear excess demand or excess supply in competitive markets."
+)
+
+
+class FakeTranscriber:
+    def __init__(self, *, text: str = LONG_TRANSCRIPT, error: Exception | None = None) -> None:
+        self.text = text
+        self.error = error
+        self.seen_filenames: list[str] = []
+
+    async def transcribe(self, audio_source: BinaryIO, *, filename: str) -> str:
+        self.seen_filenames.append(filename)
+        _ = audio_source.read()
+        if self.error is not None:
+            raise self.error
+        return self.text
+
+
+class FakeNoteGenerator:
+    def __init__(
+        self,
+        *,
+        markdown: str = VALID_CONTRACT_MARKDOWN,
+        error: Exception | None = None,
+    ) -> None:
+        self.markdown = markdown
+        self.error = error
+        self.seen_options: list[GenerationOptions] = []
+
+    async def generate_markdown(self, transcript: str, options: GenerationOptions) -> str:
+        self.seen_options.append(options)
+        if self.error is not None:
+            raise self.error
+        return self.markdown
+
+
+class FakePDFEngine:
+    def __init__(self, *, payload: bytes = b"%PDF-1.7\nlecture\n", fail: bool = False) -> None:
+        self.payload = payload
+        self.fail = fail
+        self.calls = 0
+
+    def html_to_pdf(self, html: str, *, url_fetcher: UrlFetcher) -> bytes:
+        self.calls += 1
+        if self.fail:
+            raise RenderingFailedError("pdf engine failed")
+        return self.payload
+
+
+def _build_test_app(
+    *,
+    transcriber: FakeTranscriber | None = None,
+    generator: FakeNoteGenerator | None = None,
+    pdf_engine: FakePDFEngine | None = None,
+    validator: AudioValidator | None = None,
+) -> tuple[object, FakeTranscriber, FakeNoteGenerator, FakePDFEngine]:
+    app = create_app()
+    fake_transcriber = transcriber or FakeTranscriber()
+    fake_generator = generator or FakeNoteGenerator()
+    fake_pdf_engine = pdf_engine or FakePDFEngine()
+
+    registry = StaticTemplateRegistry()
+    html_renderer = JinjaHTMLRenderer(registry=registry, sanitizer=Nh3HTMLSanitizer())
+    pdf_renderer = WeasyPrintRenderer(html_renderer=html_renderer, pdf_engine=fake_pdf_engine)
+    dispatcher = DispatchingDocumentRenderer(html_renderer=html_renderer, pdf_renderer=pdf_renderer)
+
+    app.dependency_overrides[get_transcriber] = lambda: fake_transcriber
+    app.dependency_overrides[get_note_generator] = lambda: fake_generator
+    app.dependency_overrides[get_document_renderer] = lambda: dispatcher
+    if validator is not None:
+        app.dependency_overrides[get_audio_validator] = lambda: validator
+    return app, fake_transcriber, fake_generator, fake_pdf_engine
+
+
+async def test_healthz_returns_ok() -> None:
+    app = create_app()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+async def test_text_to_html_returns_200_with_disposition_and_interactive_html() -> None:
+    app, _, generator, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            data={
+                "text": LONG_TRANSCRIPT,
+                "template": "default",
+                "format": "html",
+                "language": "en",
+                "subject": "Economics",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    assert resp.headers["content-disposition"] == (
+        'attachment; filename="microeconomics-unit-2.html"'
+    )
+    body = resp.text
+    assert "<!DOCTYPE html>" in body
+    assert "<style>" in body
+    assert "<script>" in body
+    assert "Solo lo esencial" in body
+    assert "Microeconomics" in body
+    assert generator.seen_options[0].domain_subject == "Economics"
+
+
+async def test_audio_to_pdf_returns_200_with_fake_transcriber() -> None:
+    app, transcriber, _, pdf_engine = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            files={"file": ("lecture01.mp3", b"ID3fake-audio-bytes", "audio/mpeg")},
+            data={"format": "pdf", "template": "print"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.headers["content-disposition"] == (
+        'attachment; filename="microeconomics-unit-2.pdf"'
+    )
+    assert resp.content == b"%PDF-1.7\nlecture\n"
+    assert transcriber.seen_filenames == ["lecture01.mp3"]
+    assert pdf_engine.calls == 1
+
+
+async def test_unsupported_mime_returns_415() -> None:
+    app, transcriber, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            files={"file": ("notes.mp3", b"fake-bytes", "application/pdf")},
+        )
+
+    assert resp.status_code == 415
+    assert resp.json()["code"] == "audio_unsupported_mime"
+    assert transcriber.seen_filenames == []
+
+
+async def test_oversize_audio_returns_413() -> None:
+    app, transcriber, _, _ = _build_test_app(validator=AudioValidator(max_bytes=64))
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            files={"file": ("big.mp3", b"x" * 128, "audio/mpeg")},
+        )
+
+    assert resp.status_code == 413
+    assert resp.json()["code"] == "audio_too_large"
+    assert transcriber.seen_filenames == []
+
+
+@pytest.mark.parametrize("bad_template", ["unknown", "../../etc/passwd"])
+async def test_unknown_or_traversal_template_returns_422(bad_template: str) -> None:
+    app, _, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "template": bad_template},
+        )
+
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "template_not_allowed"
+
+
+async def test_upstream_generation_and_transcription_failures_return_502() -> None:
+    app_gen, _, _, _ = _build_test_app(
+        generator=FakeNoteGenerator(
+            error=GenerationFailedError("upstream timeout", code="generation_timeout")
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_gen),  # type: ignore[arg-type]
+        base_url="http://test",
+    ) as client:
+        resp_gen = await client.post("/notes", data={"text": LONG_TRANSCRIPT})
+    assert resp_gen.status_code == 502
+    assert resp_gen.json()["code"] == "generation_timeout"
+
+    app_tx, _, _, _ = _build_test_app(
+        transcriber=FakeTranscriber(
+            error=TranscriptionFailedError("whisper 503", code="transcription_upstream_error")
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app_tx),  # type: ignore[arg-type]
+        base_url="http://test",
+    ) as client:
+        resp_tx = await client.post(
+            "/notes",
+            files={"file": ("clip.wav", b"RIFFdata", "audio/wav")},
+        )
+    assert resp_tx.status_code == 502
+    assert resp_tx.json()["code"] == "transcription_upstream_error"
+
+
+async def test_rendering_failure_returns_500() -> None:
+    app, _, _, _ = _build_test_app(pdf_engine=FakePDFEngine(fail=True))
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "format": "pdf"},
+        )
+
+    assert resp.status_code == 500
+    assert resp.json()["code"] == "rendering_failed"
+
+
+async def test_missing_or_both_inputs_and_short_transcript_return_400() -> None:
+    app, _, _, _ = _build_test_app()
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp_empty = await client.post("/notes", data={"language": "en"})
+        resp_both = await client.post(
+            "/notes",
+            files={"file": ("a.mp3", b"abc", "audio/mpeg")},
+            data={"text": LONG_TRANSCRIPT},
+        )
+        resp_short = await client.post("/notes", data={"text": "too short"})
+
+    assert resp_empty.status_code == 400
+    assert resp_both.status_code == 400
+    assert resp_short.status_code == 400
+    assert resp_short.json()["code"] == "empty_transcript"
+
+
+async def test_bilingual_shorthand_and_invalid_options() -> None:
+    bilingual_md = (
+        VALID_CONTRACT_MARKDOWN
+        + '\n<div data-lang-primary="es">Oferta</div>'
+        + '<div data-lang-secondary="en">Supply</div>\n'
+    )
+    app, _, generator, _ = _build_test_app(generator=FakeNoteGenerator(markdown=bilingual_md))
+    transport = httpx.ASGITransport(app=app)  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        ok = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "bilingual": "es:en"},
+        )
+        bad_bi = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "bilingual": "es:es"},
+        )
+        bad_lang = await client.post(
+            "/notes",
+            data={"text": LONG_TRANSCRIPT, "language": "INVALID_LANG"},
+        )
+
+    assert ok.status_code == 200
+    assert generator.seen_options[0].bilingual is not None
+    assert generator.seen_options[0].bilingual.primary_language == "es"
+    assert generator.seen_options[0].bilingual.secondary_language == "en"
+    assert bad_bi.status_code == 422
+    assert bad_lang.status_code == 422

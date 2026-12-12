@@ -3,7 +3,7 @@
 > Saved per harness policy at `/home/kim/.opencode/plan/PLAN.md`.
 > Move/copy it to `<project>/PLAN.md` once implementation mode is enabled.
 
-**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ✅ Phase 5 done (merged) · ⏰ Phase 6 next.
+**Progress:** ✅ Phase 0 done (merged) · ✅ Phase 1 done (merged) · ✅ Phase 2 done (merged) · ✅ Phase 3 done (merged) · ✅ Phase 4 done (merged) · ✅ Phase 5 done (merged) · ✅ Phase 6 done (merged) · ⏰ Phase 7 next.
 
 Repo state: only `AGENTS.md` exists. Greenfield Python 3.12 + `uv` project.
 
@@ -158,6 +158,8 @@ class TemplateRegistry(Protocol):
 
 ## Phase 6 — FastAPI layer
 
+**Status:** ✅ DONE — merged into `main` (commits `19e8c71`, `a0cd357`). Gates green (`pytest` 178 passed, `ruff check`, `ruff format --check`, `mypy` strict). Notes: `api/deps.py` is the single concrete wiring seam; `api/errors.py` maps domain errors to 400/413/415/422/502/500; `POST /notes` enforces bounded upload spooling pre-read and returns `Content-Disposition`; `GET /healthz` and `GET /scalar` (`scalar-fastapi`) exposed; `python-multipart` and `scalar-fastapi` added.
+
 **Branch:** `feat/api-layer`
 
 - `api/deps.py` — `Depends` wiring of concrete adapters (the only place concretes are imported).
@@ -172,13 +174,15 @@ class TemplateRegistry(Protocol):
 
 ---
 
-## Phase 7 — Hardening & docs
+## Phase 7 — Hardening, Docker & docs
 
 **Branch:** `chore/hardening-docs`
 
-- End-to-end test with all-fake adapters (audio bytes → pdf bytes).
+- End-to-end test with all-fake adapters (audio bytes → pdf bytes and text → html bytes).
 - Property-ish tests for sanitizer on adversarial LLM output corpus.
-- `README.md`: env vars, run command (`uv run uvicorn ...` — only on user request), output examples.
+- `Dockerfile` and `docker-compose.yml` (Python 3.12 + WeasyPrint system deps, healthcheck on `/healthz`, `.env` configuration).
+- `requirements.txt` for non-`uv` (`pip`) installations.
+- `README.md`: env vars, run commands in two variants (with `uv` and without `uv` via `venv`/`pip` + `requirements.txt`), Docker Compose usage, output examples.
 - Optional: `tests/conftest.py` fixtures; logging with structured context (lecture id, language, format).
 
 ---
@@ -193,8 +197,8 @@ class TemplateRegistry(Protocol):
 | 3 | 1 | ✅ merged |
 | 4 | 1 (+2 contracts) | ✅ merged |
 | 5 | 1, 3 | ✅ merged |
-| 6 | 2, 4, 5 | ⏰ next |
-| 7 | all | — |
+| 6 | 2, 4, 5 | ✅ merged |
+| 7 | all | ⏰ next |
 
 Phases 3 and 4 are independent of each other → can be built in parallel branches off `main` after Phase 2.
 
